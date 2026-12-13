@@ -1,0 +1,5 @@
+listen = "127.0.0.1:8780"
+max_turns = 2
+
+[provider]
+type = "mock"

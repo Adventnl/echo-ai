@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echo AI</title>
+  <link rel="stylesheet" href="/echo-assets/dashboard.css">
+  <script type="module" src="/echo-assets/dashboard.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-inner">
+      <a class="brand" href="/echo"><span class="brand-mark" aria-hidden="true"></span>Echo AI</a>
+      <div class="bar-actions">
+        <button id="signout" hidden>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <form id="login" class="panel login" hidden>
+      <h1>Sign in</h1>
+      <label>Username<input name="username" autocomplete="username" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary">Sign in</button>
+      <p class="feedback" id="login-error" role="alert"></p>
+    </form>
+    <p id="loading" role="status">Connecting to controller…</p>
+    <div id="workspace" hidden>
+      <div class="heading">
+        <h1>Device console</h1>
+        <label class="selector">Device <select id="devices"></select></label>
+      </div>
+      <p id="connection-error" class="feedback" role="status" hidden></p>
+      <section class="panel connection" aria-labelledby="connection-heading">
+        <div class="device-heading">
+          <div><h2 id="connection-heading">Connection</h2><p id="device-address"></p></div>
+          <span id="device-state" class="state"></span>
+        </div>
+        <dl id="connection"></dl>
+        <p id="device-help"></p>
+      </section>
+      <div class="columns">
+        <section class="panel ring-panel" aria-labelledby="ring-heading">
+          <h2 id="ring-heading">Light ring</h2>
+          <div class="ring-editor">
+            <div id="ring" class="ring" role="group" aria-label="Select an LED"><span id="ring-center"></span></div>
+            <div class="ring-fields">
+              <label>Voice phase<select id="phase">
+                <option value="listening">Listening</option><option value="thinking">Thinking</option>
+                <option value="speaking">Speaking</option><option value="complete">Complete</option>
+                <option value="error">Error or no speech</option>
+              </select></label>
+              <label class="color-field"><span id="color-label">Ring color</span><input id="color" type="color"></label>
+              <label class="check"><input id="individual" type="checkbox">Edit individual LEDs</label>
+            </div>
+          </div>
+          <div class="actions">
+            <button id="preview">Preview lights</button>
+            <button id="save" class="primary">Save color</button>
+            <button id="reset">Use default</button>
+          </div>
+          <p id="ring-result" class="feedback" role="status"></p>
+        </section>
+        <section class="panel telemetry" aria-labelledby="telemetry-heading">
+          <h2 id="telemetry-heading">Device status</h2>
+          <dl id="telemetry"></dl>
+          <div class="actions"><button id="identify">Identify device</button></div>
+          <form id="volume-form" class="actions volume">
+            <label>Set volume (%) <input id="volume-input" type="number" min="0" max="100" required></label>
+            <button id="volume-save">Apply</button>
+          </form>
+          <p id="volume-result" class="feedback" role="status"></p>
+          <p id="identify-result" class="feedback" role="status"></p>
+        </section>
+      </div>
+      <section class="panel activity" aria-labelledby="activity-heading">
+        <div class="device-heading">
+          <h2 id="activity-heading">Activity &amp; logs</h2>
+          <label>Show <select id="log-filter"><option value="all">All logs</option><option value="voice">Voice activity</option><option value="errors">Warnings and errors</option></select></label>
+        </div>
+        <p id="log-message" role="status"></p>
+        <div class="log-scroll"><table>
+          <thead><tr><th scope="col">Time</th><th scope="col">Source</th><th scope="col">Message</th></tr></thead>
+          <tbody id="logs"></tbody>
+        </table></div>
+        <div class="actions log-pages">
+          <button id="latest-logs" hidden>Latest logs</button>
+          <button id="older-logs" hidden>Older logs</button>
+        </div>
+        <p id="log-result" class="feedback" role="status"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

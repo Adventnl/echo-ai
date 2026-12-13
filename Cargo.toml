@@ -1,0 +1,48 @@
+[workspace]
+members = [
+    "adapters/weather",
+    "apps/core-server",
+    "apps/controller",
+    "apps/management-cli",
+    "crates/protocol",
+    "crates/voice",
+    "providers/local-command",
+    "providers/mock",
+    "providers/openai",
+]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "tracing", "ws"] }
+base64 = "0.22"
+bytes = "1"
+clap = { version = "4", features = ["derive"] }
+echo-protocol = { path = "crates/protocol" }
+echo-voice = { path = "crates/voice" }
+echo-provider-local-command = { path = "providers/local-command" }
+echo-provider-mock = { path = "providers/mock" }
+echo-provider-openai = { path = "providers/openai" }
+echo-weather = { path = "adapters/weather" }
+futures-util = { version = "0.3", features = ["sink"] }
+hound = "3.5"
+reqwest = { version = "0.13", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+thiserror = "2"
+tokio = "1"
+tokio-tungstenite = "0.29"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

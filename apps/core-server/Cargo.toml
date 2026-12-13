@@ -1,0 +1,31 @@
+[package]
+name = "echo-ai-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+clap.workspace = true
+echo-protocol.workspace = true
+echo-provider-local-command.workspace = true
+echo-provider-mock.workspace = true
+echo-provider-openai.workspace = true
+echo-voice.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+tokio = { workspace = true, features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+futures-util.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+tokio-tungstenite.workspace = true
+
+[lints]
+workspace = true

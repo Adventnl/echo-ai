@@ -1,0 +1,38 @@
+[package]
+name = "echo-ai-controller"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum = { workspace = true, features = ["query"] }
+axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-ring"] }
+bcrypt = "0.19"
+bytes.workspace = true
+clap = { workspace = true, features = ["env"] }
+echo-protocol.workspace = true
+futures-util.workspace = true
+mdns-sd = { version = "0.21", default-features = false }
+reqwest.workspace = true
+rpassword = "7"
+rusqlite = { version = "0.39", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tokio-tungstenite.workspace = true
+tokio-util = "0.7"
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+reqwest = { workspace = true, features = ["json"] }
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+
+[lints]
+workspace = true
