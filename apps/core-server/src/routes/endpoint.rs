@@ -2,18 +2,31 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::extract::ws::{Message, WebSocket};
+use echo_protocol::ServerEvent;
 use echo_voice::{EndpointError, EndpointInput, EndpointOutput, VoiceEndpoint};
 use tokio::time::timeout;
 
-pub(super) struct WsEndpoint(pub(super) WebSocket);
+pub(super) struct WsEndpoint {
+    socket: WebSocket,
+    reply_text: bool,
+    transcript_text: bool,
+}
 
 impl WsEndpoint {
+    pub(super) fn new(socket: WebSocket, reply_text: bool, transcript_text: bool) -> Self {
+        Self {
+            socket,
+            reply_text,
+            transcript_text,
+        }
+    }
+
     pub(super) async fn close(mut self) {
         // A microphone frame can be in flight while Core sends the final audio.
         // Complete the WebSocket close before dropping the underlying connection.
         let _ = timeout(Duration::from_secs(1), async {
-            if self.0.send(Message::Close(None)).await.is_ok() {
-                while let Some(Ok(message)) = self.0.recv().await {
+            if self.socket.send(Message::Close(None)).await.is_ok() {
+                while let Some(Ok(message)) = self.socket.recv().await {
                     if matches!(message, Message::Close(_)) {
                         break;
                     }
@@ -28,7 +41,7 @@ impl WsEndpoint {
 impl VoiceEndpoint for WsEndpoint {
     async fn receive(&mut self) -> Result<EndpointInput, EndpointError> {
         loop {
-            match self.0.recv().await {
+            match self.socket.recv().await {
                 Some(Ok(Message::Text(text))) => {
                     return serde_json::from_str(&text)
                         .map(EndpointInput::Control)
@@ -45,6 +58,10 @@ impl VoiceEndpoint for WsEndpoint {
 
     async fn send(&mut self, message: EndpointOutput) -> Result<(), EndpointError> {
         let message = match message {
+            EndpointOutput::Control(ServerEvent::Reply { .. }) if !self.reply_text => return Ok(()),
+            EndpointOutput::Control(ServerEvent::Transcript { .. }) if !self.transcript_text => {
+                return Ok(());
+            }
             EndpointOutput::Control(event) => Message::Text(
                 serde_json::to_string(&event)
                     .map_err(|_| EndpointError::InvalidMessage)?
@@ -52,7 +69,7 @@ impl VoiceEndpoint for WsEndpoint {
             ),
             EndpointOutput::Audio(pcm) => Message::Binary(pcm),
         };
-        self.0
+        self.socket
             .send(message)
             .await
             .map_err(|_| EndpointError::Disconnected)

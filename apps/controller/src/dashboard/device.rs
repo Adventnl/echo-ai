@@ -39,6 +39,7 @@ pub async fn status(State(dashboard): State<Dashboard>) -> Json<Value> {
         && state.capable("speaker");
     Json(json!({
         "core": core, "mode": shared.core.mode, "audio": {&shared.dot.id: ready},
+        "chatGptModelSettings": dashboard.model.is_some(),
         "wakeModels": {&shared.dot.id: shared.dot.config.get("owwModel")},
     }))
 }

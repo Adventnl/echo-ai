@@ -2,15 +2,17 @@
 
 ## ▶ Resume here
 
-The Mac launcher defaults to the Rust controller. It serves `/echo` on loopback port `8768`, answers the Dot’s TCP discovery probe on Wi-Fi port `8767`, and accepts authenticated TLS device links on port `8770`. The paired Dot’s settings and credentials are imported into `~/.config/echo-ai/controller.sqlite3`. Set the new local `admin` password before permanent cutover.
+In ChatGPT mode, type a model ID under **Voice settings** and save it. GPT-6 Luna is the default. The saved ID is stored in `~/.config/echo-ai/chatgpt-model` and read on the next model request. Activity labels new transcript excerpts **You said** and reply excerpts **ChatGPT reply**.
 
-The December 13 native smoke test verified the physical Dot’s TLS control and PCM links, telemetry, identify and ring preview requests, reconnect after a controller restart, and a complete **Hey Jarvis** turn with Mock playback. Action-button and mute handling passed in the simulator. The previous ChatGPT launcher is running via `--echomuse`. A separate ChatGPT turn still reported the usage limit. Realtime hardware verification requires an API key.
+Run `./launch` for the native controller and mock voice, or `./launch --chatgpt` for ChatGPT voice. The launcher prints the dashboard URL on the Mac’s Wi-Fi IP at port `8768`. This mode skips dashboard sign-in. The Python launcher without `--lan-dashboard` serves the password-protected dashboard on loopback. The Dot uses Wi-Fi port `8767` for its discovery probe and authenticated TLS on port `8770`. Paired device state lives in `~/.config/echo-ai/controller.sqlite3`.
+
+The dashboard opens to Activity with hour and day charts, voice and issue filters, and ChatGPT reply excerpts. Device controls live under Device settings. ChatGPT voice uses Apple dictation on macOS 26+, with Whisper as a fallback. The Mac has Kokoro English speech installed. Voice turns replay recent conversation and explicitly saved facts, and use web search for live information. Live tests completed a weather search, recalled a saved fact, and returned spoken PCM through Core. The physical Dot reconnected after restart. Verify wake-word capture and audible playback on the Dot. Realtime hardware verification requires an API key.
 
 ## Workspace boundaries
 
 | Location | Responsibility |
 | --- | --- |
-| `apps/dashboard` | Authenticated device console, ring editor, telemetry, and logs |
+| `apps/dashboard` | Activity history and device settings |
 | `apps/controller` | Dot discovery, TLS transport, device sessions, dashboard API, and local state |
 | `apps/core-server` | Process startup and shutdown, configuration, HTTP routes, turn admission, and WebSocket transport |
 | `apps/management-cli` | Health and readiness commands, paced voice test, and WAV file I/O |

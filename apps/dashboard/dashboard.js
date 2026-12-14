@@ -1,5 +1,7 @@
 import { request } from "./controller.js";
 import { ringEditor } from "./ring.js";
+import { activityView } from "./activity.js";
+import { voiceSettings } from "./voice-settings.js";
 
 const byId = id => document.getElementById(id);
 const editor = ringEditor(byId);
@@ -7,7 +9,9 @@ const picker = byId("devices");
 const login = byId("login");
 const signout = byId("signout");
 const workspace = byId("workspace");
-const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const renderActivity = activityView(byId);
+const showVoiceSettings = voiceSettings(byId);
+const voiceLink = byId("voice-link");
 const modes = { mock: "Test tone", chatgpt: "ChatGPT", realtime: "OpenAI Realtime", custom: "Custom" };
 let device;
 let profile;
@@ -58,14 +62,13 @@ function showDevice(status) {
   state.textContent = !device ? "No devices" : !device.approved ? "Awaiting approval" :
     !device.connected ? "Offline" : device.muted ? "Mic muted" : device.speaking ? "Speaking" :
     device.thinking ? "Thinking" : device.listening ? "Listening" : "Online";
-  byId("device-address").textContent = device ? [device.label || device.device_id, device.ip].filter(Boolean).join(" · ") : "";
+  byId("device-address").textContent = device?.ip || "";
   const routed = device && Object.hasOwn(status.audio, device.device_id);
   details("connection", [
-    ["Controller", "Online"],
-    ["Voice Core", status.core ? "Online" : "Unavailable"],
+    ["Voice service", status.core ? "Ready" : "Unavailable"],
     ["Echo audio", !device?.connected || !routed ? "—" : device.muted ? "Muted" :
       status.audio[device.device_id] ? "Ready" : "Waiting"],
-    ["Voice provider", modes[status.mode] || "Custom"],
+    ["Provider", modes[status.mode] || "Custom"],
   ]);
   byId("device-help").textContent = !device ? "Import your paired Echo." :
     !device.connected ? "Check the Echo’s power and Wi-Fi." :
@@ -99,21 +102,7 @@ function showDevice(status) {
 function showLogs() {
   byId("latest-logs").hidden = logCursor === null;
   byId("older-logs").hidden = logs.length < logLimit;
-  const filter = byId("log-filter").value;
-  const filtered = logs.filter(entry => filter === "all" ||
-    (filter === "voice" ? entry.source === "echo-ai" || /wake word/i.test(entry.message) :
-      ["error", "warn", "warning", "critical"].includes(entry.level.toLowerCase())));
-  byId("log-message").textContent = filtered.length ? "" : device ? "No matching logs yet." : "Select a device to see its logs.";
-  byId("logs").replaceChildren(...filtered.map(entry => {
-    const row = document.createElement("tr");
-    row.dataset.level = entry.level.toLowerCase();
-    for (const value of [time.format(entry.ts), entry.source, entry.message]) {
-      const cell = row.insertCell();
-      cell.textContent = value;
-    }
-    row.cells[0].title = new Date(entry.ts).toLocaleString();
-    return row;
-  }));
+  renderActivity(logs, device?.device_id, logCursor);
 }
 
 function showLogin() {
@@ -122,6 +111,8 @@ function showLogin() {
   profileId = null;
   profile = null;
   workspace.hidden = true;
+  voiceLink.hidden = true;
+  showPage();
   signout.hidden = true;
   byId("loading").hidden = true;
   login.hidden = false;
@@ -135,6 +126,11 @@ async function refresh() {
     const [devices, status] = await Promise.all([request("/api/devices"), request("/api/echo/status")]);
     if (currentSession !== session) return;
     reachable = true;
+    const voiceAvailable = Boolean(status.chatGptModelSettings);
+    if (voiceAvailable === voiceLink.hidden) {
+      voiceLink.hidden = !voiceAvailable;
+      showPage();
+    }
     const selected = picker.value;
     if (devices.map(d => d.device_id + d.label).join() !== picker.dataset.devices) {
       picker.replaceChildren(...devices.map(d => new Option(d.label || d.device_id, d.device_id)));
@@ -182,11 +178,11 @@ async function refresh() {
   }
 }
 
-async function signedIn(userRole) {
+async function openWorkspace(userRole, signInRequired = true) {
   session++;
   role = userRole;
   login.hidden = true;
-  signout.hidden = false;
+  signout.hidden = !signInRequired;
   workspace.hidden = false;
   await refresh();
 }
@@ -202,7 +198,7 @@ login.addEventListener("submit", async event => {
     if (token) localStorage.setItem("em_token", token);
     login.reset();
     feedback("login-error");
-    await signedIn(userRole);
+    await openWorkspace(userRole);
   } catch (error) {
     feedback("login-error", error.message);
   } finally {
@@ -292,7 +288,7 @@ async function pageLogs(older) {
     logCursor = before;
     logs = rows;
     showLogs();
-    document.querySelector(".log-scroll").scrollTop = 0;
+    byId("activity-heading").scrollIntoView({ block: "start" });
   } catch (error) {
     feedback("log-result", error.message, true);
   } finally {
@@ -316,12 +312,27 @@ picker.addEventListener("change", () => {
   feedback("log-result");
   refresh();
 });
-byId("log-filter").addEventListener("change", showLogs);
+function showPage() {
+  const pages = ["activity", "settings"];
+  if (!voiceLink.hidden) pages.push("voice");
+  const target = location.hash.slice(1);
+  const page = pages.includes(target) ? target : "activity";
+  for (const link of workspace.querySelectorAll("nav a")) {
+    if (link.hash === `#${page}`) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  for (const id of ["activity", "settings", "voice"]) byId(id).hidden = page !== id;
+  showVoiceSettings(page === "voice");
+}
+
+window.addEventListener("hashchange", showPage);
+showPage();
 
 try {
-  await signedIn((await request("/api/auth/me")).role);
+  const { role: userRole, signInRequired } = await request("/api/auth/me");
+  await openWorkspace(userRole, signInRequired);
 } catch (error) {
-  showLogin();
-  if (error.status !== 401) feedback("login-error", error.message);
+  if (error.status === 401) showLogin();
+  else byId("loading").textContent = "Could not connect to the controller. Reload to try again.";
 }
 setInterval(refresh, 2500);

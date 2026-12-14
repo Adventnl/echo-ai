@@ -54,6 +54,8 @@ pub enum ProviderError {
 pub enum ProviderEvent {
     SpeechStarted,
     SpeechEnded,
+    Transcript(String),
+    Reply(String),
     Audio(Bytes),
     Completed,
     NoSpeech,

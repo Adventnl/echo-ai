@@ -2,7 +2,8 @@ use std::{net::SocketAddr, time::Duration};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use echo_protocol::{
-    AudioFormat, ClientEvent, ErrorCode, HEALTH_PATH, MAX_FRAME_BYTES, ServerEvent, VOICE_PATH,
+    AudioFormat, ClientEvent, ErrorCode, HEALTH_PATH, MAX_FRAME_BYTES, REPLY_TEXT_HEADER,
+    ServerEvent, TRANSCRIPT_TEXT_HEADER, VOICE_PATH,
 };
 use futures_util::{SinkExt, StreamExt};
 use tokio::{net::TcpStream, time::timeout};
@@ -71,6 +72,12 @@ impl Core {
         request
             .headers_mut()
             .insert(AUTHORIZATION, self.authorization.clone());
+        request
+            .headers_mut()
+            .insert(REPLY_TEXT_HEADER, HeaderValue::from_static("1"));
+        request
+            .headers_mut()
+            .insert(TRANSCRIPT_TEXT_HEADER, HeaderValue::from_static("1"));
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_FRAME_BYTES))
             .max_frame_size(Some(MAX_FRAME_BYTES));

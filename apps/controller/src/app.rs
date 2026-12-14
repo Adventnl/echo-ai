@@ -45,6 +45,8 @@ struct Serve {
     discovery_port: u16,
     #[arg(long, default_value = "8768")]
     dashboard_port: u16,
+    #[arg(long, help = "Serve the dashboard on the Wi-Fi IP without sign-in")]
+    lan_dashboard: bool,
     #[arg(long, default_value = "127.0.0.1:8780")]
     core: SocketAddr,
     #[arg(long, default_value = "custom")]
@@ -67,7 +69,7 @@ pub async fn run() -> Result<()> {
     match args.action {
         Action::ImportDot(args) => {
             import_dot(&path, args).await?;
-            println!("Dot imported. Run set-admin-password next.");
+            println!("Dot imported.");
             Ok(())
         }
         Action::SetAdminPassword => {
@@ -94,7 +96,12 @@ async fn serve(store: Store, args: Serve) -> Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    store.password_ready()?;
+    let access = if args.lan_dashboard {
+        dashboard::Access::Lan
+    } else {
+        store.password_ready()?;
+        dashboard::Access::Local
+    };
     let dot = store.dot()?;
     let palettes = store.palettes()?;
     let tls = tls(dot.cert.clone(), dot.key.clone()).await?;
@@ -105,7 +112,12 @@ async fn serve(store: Store, args: Serve) -> Result<()> {
     )?;
     let (updates, receiver) = mpsc::channel(128);
     let live = Live::new(dot, core, palettes, updates);
-    let dashboard_bind = TcpListener::bind((Ipv4Addr::LOCALHOST, args.dashboard_port))
+    let dashboard_ip = if args.lan_dashboard {
+        args.wifi_ip
+    } else {
+        Ipv4Addr::LOCALHOST
+    };
+    let dashboard_bind = TcpListener::bind((dashboard_ip, args.dashboard_port))
         .await
         .context("bind dashboard")?;
     let device_bind =
@@ -129,12 +141,16 @@ async fn serve(store: Store, args: Serve) -> Result<()> {
                 .into_make_service_with_connect_info::<SocketAddr>(),
         );
     let dashboard_address = dashboard_bind.local_addr()?;
+    let model = (live.shared().core.mode == "chatgpt")
+        .then(dashboard::ChatGptModel::from_environment)
+        .flatten();
     let dashboard = axum::serve(
         dashboard_bind,
-        dashboard::router(live, store, dashboard_address.port()),
+        dashboard::router(live, store, dashboard_address, access, model),
     )
     .with_graceful_shutdown(stop.clone().cancelled_owned());
-    tracing::info!(%address, %dashboard_address, "Echo AI controller listening");
+    println!("Dashboard: http://{dashboard_address}/echo");
+    tracing::info!(%address, "Echo AI controller listening");
     let result = tokio::select! {
         result = accept_probes(probe_bind) => result.context("Dot discovery probe stopped"),
         result = device => result.context("device server stopped"),

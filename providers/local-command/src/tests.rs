@@ -59,3 +59,57 @@ async fn reports_usage_limit() {
         Err(ProviderError::UsageLimit)
     ));
 }
+
+#[tokio::test]
+async fn plays_spoken_notice_before_reporting_usage_limit() {
+    let (_directory, mut turn) = test_turn("cat \"$1\" > \"$2\"; exit 4").await;
+    assert!(matches!(
+        turn.next_event().await.unwrap(),
+        ProviderEvent::Audio(pcm) if pcm.len() == 960
+    ));
+    assert!(matches!(
+        turn.next_event().await,
+        Err(ProviderError::UsageLimit)
+    ));
+}
+
+#[tokio::test]
+async fn plays_spoken_notice_before_reporting_unavailable_model() {
+    let (_directory, mut turn) = test_turn("cat \"$1\" > \"$2\"; exit 6").await;
+    assert!(matches!(
+        turn.next_event().await.unwrap(),
+        ProviderEvent::Audio(pcm) if pcm.len() == 960
+    ));
+    assert!(matches!(
+        turn.next_event().await,
+        Err(ProviderError::Unavailable)
+    ));
+}
+
+#[tokio::test]
+async fn delivers_model_reply_even_if_speech_synthesis_fails() {
+    let (_directory, mut turn) =
+        test_turn("printf 'Model reply' > \"${2%.pcm}.txt\"; exit 5").await;
+    assert!(matches!(
+        turn.next_event().await.unwrap(),
+        ProviderEvent::Reply(text) if text == "Model reply"
+    ));
+    assert!(matches!(
+        turn.next_event().await,
+        Err(ProviderError::Response)
+    ));
+}
+
+#[tokio::test]
+async fn delivers_transcript_even_if_model_request_fails() {
+    let (_directory, mut turn) =
+        test_turn("printf 'User question' > \"${2%.pcm}.transcript\"; exit 1").await;
+    assert!(matches!(
+        turn.next_event().await.unwrap(),
+        ProviderEvent::Transcript(text) if text == "User question"
+    ));
+    assert!(matches!(
+        turn.next_event().await,
+        Err(ProviderError::Unavailable)
+    ));
+}

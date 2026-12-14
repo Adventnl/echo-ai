@@ -111,7 +111,7 @@ def credentials(tokens, previous):
     }
 
 
-def access_token():
+def authorization():
     with account_lock():
         account = json.loads(ACCOUNT.read_text())
         if account["expires"] <= time.time() + 60:
@@ -119,7 +119,7 @@ def access_token():
                               refresh_token=account["refresh_token"])
             account = credentials(tokens, account)
             save(ACCOUNT, account)
-        return account["access_token"]
+        return account["access_token"], account["sub"]
 
 
 def callback(state, authorization):

@@ -9,86 +9,120 @@
 </head>
 <body>
   <header class="bar">
-    <div class="bar-inner">
-      <a class="brand" href="/echo"><span class="brand-mark" aria-hidden="true"></span>Echo AI</a>
-      <div class="bar-actions">
-        <button id="signout" hidden>Sign out</button>
-      </div>
-    </div>
+    <a class="brand" href="/echo"><span class="brand-mark" aria-hidden="true"></span>Echo AI</a>
+    <button id="signout" hidden>Sign out</button>
   </header>
   <main>
-    <form id="login" class="panel login" hidden>
-      <h1>Sign in</h1>
+    <form id="login" class="login" hidden>
+      <h1>Sign in to Echo AI</h1>
       <label>Username<input name="username" autocomplete="username" required></label>
       <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
       <button class="primary">Sign in</button>
       <p class="feedback" id="login-error" role="alert"></p>
     </form>
-    <p id="loading" role="status">Connecting to controller…</p>
+    <p id="loading" role="status">Connecting to Echo AI…</p>
     <div id="workspace" hidden>
-      <div class="heading">
-        <h1>Device console</h1>
-        <label class="selector">Device <select id="devices"></select></label>
-      </div>
-      <p id="connection-error" class="feedback" role="status" hidden></p>
-      <section class="panel connection" aria-labelledby="connection-heading">
-        <div class="device-heading">
-          <div><h2 id="connection-heading">Connection</h2><p id="device-address"></p></div>
+      <aside class="sidebar">
+        <label class="device-picker">Device<select id="devices"></select></label>
+        <div class="device-meta">
           <span id="device-state" class="state"></span>
+          <p id="device-address"></p>
         </div>
+        <nav aria-label="Echo">
+          <a href="#activity" aria-current="page">Activity</a>
+          <a href="#settings">Device settings</a>
+          <a href="#voice" id="voice-link" hidden>Voice settings</a>
+        </nav>
         <dl id="connection"></dl>
         <p id="device-help"></p>
-      </section>
-      <div class="columns">
-        <section class="panel ring-panel" aria-labelledby="ring-heading">
-          <h2 id="ring-heading">Light ring</h2>
-          <div class="ring-editor">
-            <div id="ring" class="ring" role="group" aria-label="Select an LED"><span id="ring-center"></span></div>
-            <div class="ring-fields">
-              <label>Voice phase<select id="phase">
-                <option value="listening">Listening</option><option value="thinking">Thinking</option>
-                <option value="speaking">Speaking</option><option value="complete">Complete</option>
-                <option value="error">Error or no speech</option>
-              </select></label>
-              <label class="color-field"><span id="color-label">Ring color</span><input id="color" type="color"></label>
-              <label class="check"><input id="individual" type="checkbox">Edit individual LEDs</label>
+      </aside>
+      <div class="content">
+        <p id="connection-error" class="feedback" role="status" hidden></p>
+        <section id="activity" aria-labelledby="activity-heading">
+          <header class="heading">
+            <h1 id="activity-heading">Activity</h1>
+            <label class="inline">Show <select id="log-filter"><option value="voice">Voice</option><option value="all">All events</option><option value="errors">Warnings and errors</option></select></label>
+          </header>
+          <div class="chart-panel">
+            <div class="section-heading">
+              <div><h2>Event history</h2><p id="chart-range"></p></div>
+              <label class="inline">Group by <select id="log-period"><option value="hour">Hour</option><option value="day">Day</option></select></label>
+            </div>
+            <div id="log-chart" class="chart" aria-label="Events by period" hidden></div>
+            <div class="actions chart-pages" aria-label="Chart range">
+              <button id="earlier-chart" hidden>Earlier periods</button>
+              <button id="later-chart" hidden>Later periods</button>
             </div>
           </div>
-          <div class="actions">
-            <button id="preview">Preview lights</button>
-            <button id="save" class="primary">Save color</button>
-            <button id="reset">Use default</button>
+          <div class="event-heading">
+            <h2 id="event-heading">Events</h2>
+            <button id="clear-period" hidden>Show all periods</button>
           </div>
-          <p id="ring-result" class="feedback" role="status"></p>
+          <p id="log-message" role="status"></p>
+          <div id="logs"></div>
+          <div class="actions log-pages">
+            <button id="latest-logs" hidden>Latest events</button>
+            <button id="older-logs" hidden>Older events</button>
+          </div>
+          <p id="log-result" class="feedback" role="status"></p>
         </section>
-        <section class="panel telemetry" aria-labelledby="telemetry-heading">
-          <h2 id="telemetry-heading">Device status</h2>
-          <dl id="telemetry"></dl>
-          <div class="actions"><button id="identify">Identify device</button></div>
-          <form id="volume-form" class="actions volume">
-            <label>Set volume (%) <input id="volume-input" type="number" min="0" max="100" required></label>
-            <button id="volume-save">Apply</button>
-          </form>
-          <p id="volume-result" class="feedback" role="status"></p>
-          <p id="identify-result" class="feedback" role="status"></p>
+        <section id="settings" aria-labelledby="settings-heading" hidden>
+          <header class="heading"><h1 id="settings-heading">Device settings</h1></header>
+          <div class="settings-grid">
+            <section class="settings-section" aria-labelledby="speaker-heading">
+              <h2 id="speaker-heading">Speaker</h2>
+              <form id="volume-form" class="actions">
+                <label class="inline">Volume (%) <input id="volume-input" type="number" min="0" max="100" required></label>
+                <button id="volume-save">Apply</button>
+              </form>
+              <p id="volume-result" class="feedback" role="status"></p>
+            </section>
+            <section class="settings-section" aria-labelledby="ring-heading">
+              <h2 id="ring-heading">Light ring</h2>
+              <div class="ring-editor">
+                <div id="ring" class="ring" role="group" aria-label="Select an LED"><span id="ring-center"></span></div>
+                <div class="ring-fields">
+                  <label>Voice phase<select id="phase">
+                    <option value="listening">Listening</option><option value="thinking">Thinking</option>
+                    <option value="speaking">Speaking</option><option value="complete">Complete</option>
+                    <option value="error">Error or no speech</option>
+                  </select></label>
+                  <label class="inline"><span id="color-label">Ring color</span><input id="color" type="color"></label>
+                  <label class="inline"><input id="individual" type="checkbox">Edit individual LEDs</label>
+                </div>
+              </div>
+              <div class="actions">
+                <button id="preview">Preview</button>
+                <button id="save" class="primary">Save color</button>
+                <button id="reset">Restore default</button>
+              </div>
+              <p id="ring-result" class="feedback" role="status"></p>
+            </section>
+            <details class="settings-section diagnostics">
+              <summary>Device details</summary>
+              <dl id="telemetry"></dl>
+              <button id="identify">Identify Echo</button>
+              <p id="identify-result" class="feedback" role="status"></p>
+            </details>
+          </div>
+        </section>
+        <section id="voice" aria-labelledby="voice-heading" hidden>
+          <header class="heading"><h1 id="voice-heading">Voice settings</h1></header>
+          <div class="settings-grid">
+            <div class="settings-section">
+              <form id="model-form" hidden>
+                <label for="chatgpt-model">Model ID</label>
+                <div class="actions model-actions">
+                  <input id="chatgpt-model" type="text" maxlength="128" spellcheck="false" autocomplete="off" autocapitalize="none" required>
+                  <button type="submit" class="primary" id="model-save">Save model</button>
+                </div>
+              </form>
+              <button id="model-retry" hidden>Retry</button>
+              <p id="model-result" class="feedback" role="status"></p>
+            </div>
+          </div>
         </section>
       </div>
-      <section class="panel activity" aria-labelledby="activity-heading">
-        <div class="device-heading">
-          <h2 id="activity-heading">Activity &amp; logs</h2>
-          <label>Show <select id="log-filter"><option value="all">All logs</option><option value="voice">Voice activity</option><option value="errors">Warnings and errors</option></select></label>
-        </div>
-        <p id="log-message" role="status"></p>
-        <div class="log-scroll"><table>
-          <thead><tr><th scope="col">Time</th><th scope="col">Source</th><th scope="col">Message</th></tr></thead>
-          <tbody id="logs"></tbody>
-        </table></div>
-        <div class="actions log-pages">
-          <button id="latest-logs" hidden>Latest logs</button>
-          <button id="older-logs" hidden>Older logs</button>
-        </div>
-        <p id="log-result" class="feedback" role="status"></p>
-      </section>
     </div>
   </main>
 </body>
