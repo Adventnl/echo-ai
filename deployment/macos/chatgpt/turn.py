@@ -18,6 +18,7 @@ from account import OPENAI, RESOURCE, authorization
 from memory import history, memory_command, record_turn, reference
 from model import selected_model
 from speech import speak, transcribe
+from work import work_command
 
 
 MAX_TEXT = 4_000
@@ -30,6 +31,10 @@ class UsageLimit(Exception):
 
 
 class ModelUnavailable(Exception):
+    pass
+
+
+class SignInRequired(Exception):
     pass
 
 
@@ -156,19 +161,35 @@ def write_excerpt(path, text):
         path.write_text(excerpt, encoding="utf-8")
 
 
-def render_turn(source, destination, token, subject):
-    prompt = transcribe(source)[:MAX_TEXT]
+def chat_reply(prompt, token, subject):
+    if token is None:
+        try:
+            token, subject = authorization()
+        except HTTPError as error:
+            if error.code in {400, 401, 403}:
+                raise SignInRequired from error
+            raise
+        except (FileNotFoundError, ValueError, KeyError) as error:
+            raise SignInRequired from error
+    if answer := memory_command(subject, prompt):
+        return answer
+    answer = ask(prompt, token, subject)
+    try:
+        record_turn(subject, prompt, answer)
+    except sqlite3.Error:
+        print("Could not save the latest voice turn.", file=sys.stderr)
+    return answer
+
+
+def render_turn(source, destination, token=None, subject=None):
+    prompt = transcribe(source)[:MAX_TEXT].strip()
     write_excerpt(destination.with_suffix(".transcript"), prompt)
     code = 0
     try:
         if not prompt:
             answer = "I didn't catch that. Please try again."
-        elif not (answer := memory_command(subject, prompt)):
-            answer = ask(prompt, token, subject)
-            try:
-                record_turn(subject, prompt, answer)
-            except sqlite3.Error:
-                print("Could not save the latest voice turn.", file=sys.stderr)
+        else:
+            answer = work_command(prompt) or chat_reply(prompt, token, subject)
     except UsageLimit:
         answer = "ChatGPT has reached its usage limit. Please try again after it resets."
         code = 4
@@ -189,17 +210,9 @@ def render_turn(source, destination, token, subject):
 
 def main(source, destination):
     try:
-        token, subject = authorization()
-    except HTTPError as error:
-        print(f"ChatGPT token refresh failed (HTTP {error.code}).", file=sys.stderr)
-        sys.exit(3 if error.code in {400, 401, 403} else 1)
-    except (FileNotFoundError, ValueError, KeyError):
+        sys.exit(render_turn(source, destination))
+    except SignInRequired:
         sys.exit(3)
-    except OSError as error:
-        print(f"ChatGPT token refresh failed ({type(error).__name__}).", file=sys.stderr)
-        sys.exit(1)
-    try:
-        sys.exit(render_turn(source, destination, token, subject))
     except HTTPError as error:
         if error.code in {401, 403}:
             sys.exit(3)

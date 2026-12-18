@@ -147,6 +147,43 @@ async fn assets(axum::extract::Path(file): axum::extract::Path<String>) -> Respo
             "text/javascript; charset=utf-8",
             include_str!("../../dashboard/ring.js"),
         ),
+        "view.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/view.js"),
+        ),
+        "fleet.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/fleet.js"),
+        ),
+        "history.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/history.js"),
+        ),
+        "device-settings.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/device-settings.js"),
+        ),
+        "echomuse.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/echomuse.js"),
+        ),
+        "echo-config.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/echo-config.js"),
+        ),
+        "echo-network.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/echo-network.js"),
+        ),
+        "echo-console.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/echo-console.js"),
+        ),
+        "inter-latin.woff2" => (
+            [(header::CONTENT_TYPE, "font/woff2")],
+            &include_bytes!("../../dashboard/inter-latin.woff2")[..],
+        )
+            .into_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }

@@ -66,7 +66,21 @@ async fn lan_dashboard_opens_without_credentials() -> Result<()> {
     let client = reqwest::Client::new();
     let page = client.get(&base).send().await?.error_for_status()?;
     assert_eq!(page.url().path(), "/echo");
-    assert!(page.text().await?.contains("Event history"));
+    let page = page.text().await?;
+    assert!(page.contains("Total devices"));
+    assert!(page.contains(r#"id="logs" aria-label="Device logs" hidden"#));
+    for (file, content_type) in [
+        ("dashboard.js", "text/javascript; charset=utf-8"),
+        ("history.js", "text/javascript; charset=utf-8"),
+        ("inter-latin.woff2", "font/woff2"),
+    ] {
+        let asset = client
+            .get(format!("{base}/echo-assets/{file}"))
+            .send()
+            .await?;
+        assert_eq!(asset.status(), 200);
+        assert_eq!(asset.headers()[reqwest::header::CONTENT_TYPE], content_type);
+    }
     let access: Value = client
         .get(format!("{base}/api/auth/me"))
         .send()
@@ -178,7 +192,7 @@ async fn simulated_dot() -> Result<()> {
             .await?
             .text()
             .await?
-            .contains("Event history")
+            .contains("Total devices")
     );
     assert_eq!(client.get(url("/api/devices")).send().await?.status(), 401);
     let model_url = url("/api/echo/chatgpt-model");

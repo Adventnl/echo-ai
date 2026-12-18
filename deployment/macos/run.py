@@ -2,6 +2,7 @@
 
 import argparse
 import getpass
+from hashlib import sha256
 import ipaddress
 import json
 import os
@@ -17,6 +18,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
 from chatgpt.model import DEFAULT_MODEL, MODEL_ENV, MODEL_FILE_ENV
+from chatgpt.work import DATABASE_ENV
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,6 +99,23 @@ def chatgpt_config(env):
     )
 
 
+def work_command(repository, env):
+    codex = shutil.which("codex")
+    if not codex:
+        raise ValueError("Install Codex CLI and sign in with ChatGPT to use work mode.")
+    repository = repository.expanduser().resolve()
+    root = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=repository,
+                          capture_output=True, text=True, timeout=5, check=False)
+    if root.returncode or Path(root.stdout.rstrip()).resolve() != repository:
+        raise ValueError("--work-repo must point to the root of a Git checkout.")
+    config = Path.home() / ".config/echo-ai"
+    key = sha256(os.fsencode(repository)).hexdigest()
+    database = config / f"work-{key}.sqlite3"
+    env[DATABASE_ENV] = str(database)
+    return [config / "chatgpt-venv/bin/python", "-B", CHATGPT / "work_worker.py",
+            database, repository, Path(codex).resolve()]
+
+
 def prepare_dictation():
     if int(os.uname().release.split(".", 1)[0]) < 25:
         return None
@@ -136,6 +155,8 @@ def legacy_controller(args, env):
 def run(args):
     if args.echomuse is not None and args.lan_dashboard:
         raise ValueError("--lan-dashboard requires the native controller.")
+    if args.work_repo is not None and not args.chatgpt:
+        raise ValueError("--work-repo requires --chatgpt.")
     if args.lan_dashboard and not (args.chatgpt or args.realtime):
         args.mock = True
     env = controller_environment(args.interface)
@@ -169,6 +190,8 @@ def run(args):
     )
 
     core_env = env.copy()
+    core_env.pop(DATABASE_ENV, None)
+    work = work_command(args.work_repo, core_env) if args.work_repo is not None else None
     config = Path("config/development.example.toml" if args.mock else "config/openai.example.toml")
     chatgpt = chatgpt_config(core_env) if args.chatgpt else None
     if not (args.mock or args.chatgpt):
@@ -187,6 +210,8 @@ def run(args):
             temporary_config.write(chatgpt)
             temporary_config.flush()
             config = Path(temporary_config.name)
+        if work:
+            processes.append(subprocess.Popen(work, cwd=ROOT, env=core_env, start_new_session=True))
         core = subprocess.Popen(
             [TARGET / "release/echo-ai-core", "--config", config],
             cwd=ROOT, env=core_env,
@@ -199,7 +224,7 @@ def run(args):
             time.sleep(0.1)
         controller = subprocess.Popen(command, cwd=ROOT, env=env)
         processes.append(controller)
-        while core.poll() is None and controller.poll() is None:
+        while all(process.poll() is None for process in processes):
             time.sleep(0.25)
         raise ValueError("An Echo AI process stopped. Check its output and retry.")
     finally:
@@ -221,6 +246,7 @@ def main():
     parser.add_argument("--lan-dashboard", action="store_true", help="Open the native dashboard on Wi-Fi without sign-in (defaults to mock voice)")
     parser.add_argument("--interface", default="en0", help="Wi-Fi interface")
     parser.add_argument("--device-id", help="Device selection for the rollback controller")
+    parser.add_argument("--work-repo", type=Path, help="Git checkout for read-only Codex work")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mock", action="store_true", help="Reply with a test tone")
     mode.add_argument("--chatgpt", action="store_true", help="Use an authorized ChatGPT plan")

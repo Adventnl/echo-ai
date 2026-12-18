@@ -1,8 +1,10 @@
+import { element } from "./view.js";
+
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const hour = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const warnings = new Set(["warn", "warning", "error", "critical"]);
+export const warnings = new Set(["warn", "warning", "error", "critical"]);
 
 function bucket(timestamp, unit) {
   const value = new Date(timestamp);
@@ -21,12 +23,12 @@ function describe(timestamp, unit) {
   return unit === "day" ? date.format(timestamp) : `${date.format(timestamp)} · ${hour.format(timestamp)}`;
 }
 
-function isVoice(entry) {
+export function isVoice(entry) {
   return ["echo-ai", "voice-reply", "voice-transcript"].includes(entry.source) ||
     /wake[ -]?word/i.test(entry.message);
 }
 
-function eventRow(entry) {
+export function eventRow(entry) {
   const row = document.createElement("li");
   const stamp = document.createElement("time");
   const source = document.createElement("span");
@@ -38,7 +40,7 @@ function eventRow(entry) {
   row.dataset.kind = transcript ? "transcript" : reply ? "reply" : warnings.has(level) ? level : "info";
   stamp.dateTime = new Date(entry.ts).toISOString();
   stamp.textContent = clock.format(entry.ts);
-  source.textContent = transcript ? "You said" : reply ? "ChatGPT reply" :
+  source.textContent = transcript ? "You said" : reply ? "Echo reply" :
     level === "error" || level === "critical" ? "Error" :
     warnings.has(level) ? "Warning" : isVoice(entry) ? "Voice" : entry.source;
   message.textContent = entry.message;
@@ -58,9 +60,7 @@ export function activityView(byId) {
 
   function render() {
     const unit = byId("log-period").value;
-    const filter = byId("log-filter").value;
-    const visible = entries.filter(entry => Number.isFinite(entry.ts) &&
-      (filter === "all" || (filter === "voice" ? isVoice(entry) : warnings.has(entry.level.toLowerCase()))));
+    const visible = entries.filter(entry => Number.isFinite(entry.ts) && isVoice(entry));
     const groups = new Map();
     for (const entry of visible) {
       const period = bucket(entry.ts, unit);
@@ -116,23 +116,16 @@ export function activityView(byId) {
     byId("later-chart").hidden = later === undefined;
     byId("chart-range").textContent = periods.length ? `${describe(periods[0], unit)} – ${describe(end, unit)}` : "";
     byId("clear-period").hidden = selected === null;
-    byId("event-heading").textContent = selected === null ? "Events" : describe(selected, unit);
+    byId("event-heading").textContent = selected === null ? "Voice events" : describe(selected, unit);
     byId("log-message").textContent = visible.length ? "" :
-      view[0] ? "No events match this view." : "Select a device to see its activity.";
+      "No voice events in the latest records.";
+    byId("voice-events").hidden = !visible.length;
     const sections = [...groups].filter(([period]) => selected === null || selected === period);
-    byId("logs").replaceChildren(...sections.map(([period, rows]) => {
-      const section = document.createElement("section");
-      const title = document.createElement("h3");
-      const list = document.createElement("ul");
-      title.textContent = `${describe(period, unit)} · ${rows.length}`;
-      title.hidden = selected !== null;
-      list.append(...rows.map(eventRow));
-      section.append(title, list);
-      return section;
-    }));
+    byId("activity-events").replaceChildren(...sections.map(([period, rows]) =>
+      eventGroup(`${describe(period, unit)} · ${rows.length}`, rows, selected !== null)));
   }
 
-  for (const control of ["log-period", "log-filter", "clear-period"]) {
+  for (const control of ["log-period", "clear-period"]) {
     byId(control).addEventListener(control === "clear-period" ? "click" : "change", () => {
       selected = null;
       if (control !== "clear-period") anchor = null;
@@ -163,4 +156,14 @@ export function activityView(byId) {
     view = [deviceId, cursor];
     render();
   };
+}
+
+export function eventGroup(label, entries, hideTitle = false) {
+  const section = element("section");
+  const title = element("h3", label);
+  title.hidden = hideTitle;
+  const list = element("ul");
+  list.append(...entries.map(eventRow));
+  section.append(title, list);
+  return section;
 }

@@ -28,7 +28,7 @@ Open the printed dashboard URL on the Mac or another device on the same Wi-Fi. I
 
 The Dot probes Wi-Fi port `8767` for discovery and opens its device links over TLS on port `8770`. Use `--interface` to select a different Wi-Fi interface or `--device-port` to match its existing TLS port.
 
-Say **“Hey Jarvis”** or press the action button, then speak. Mock mode returns a test tone. Activity groups voice, device, and error events by hour or day. Select a chart bar to inspect that period. Device settings has volume, ring colors, and diagnostics. Press the action button during a turn to cancel it.
+Say **“Hey Jarvis”** or press the action button, then speak. Mock mode returns a test tone. Overview shows fleet and voice service status. Open a device to see its network and resources, adjust volume and ring colors, or review voice activity. Diagnostics groups logs by date and pages through older records. Press the action button during a turn to cancel it.
 
 For OpenAI Realtime, run `./launch --realtime` and enter your API project key at the hidden prompt. Ask **“What’s the weather like tomorrow in Moscow?”** to exercise the Open-Meteo forecast tool. [Open-Meteo forecast API](https://open-meteo.com/en/docs)
 
@@ -51,7 +51,7 @@ uv pip install --python "$echo_config/chatgpt-venv/bin/python" \
 Approve Echo AI in the browser, launch it, and say **“Hey Jarvis”** followed by your question. The Mac transcribes the recording locally and sends the resulting text to ChatGPT. The Dot reads the reply. If ChatGPT reaches its sharing limit, the Dot reads a local notice. OpenAI Realtime uses a separate API project key.
 
 - Say **“Remember that …”** to save a fact and **“Forget that …”** with the same wording to remove it. Echo also sends up to six recent successful turns from the past hour with follow-up questions. Echo's local memory is scoped to the signed-in account. ChatGPT plan sharing leaves your ChatGPT chats and saved memories in ChatGPT. [Sign in with ChatGPT](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
-- Put project notes you want Echo to use in `~/.config/echo-ai/voice-projects.md`. You can point `ECHO_AI_PROJECT_CONTEXT` at an existing file. Echo includes up to 6,000 bytes of the file as context on each model request.
+- Put preferences, active projects, and other context you want Echo to use in `~/.config/echo-ai/voice-projects.md`. You can copy over details you want to keep from ChatGPT's memory settings. You can also point `ECHO_AI_PROJECT_CONTEXT` at an existing file. Echo includes up to 6,000 bytes of the file as context on each model request.
 - Echo uses ChatGPT web search for live information. For weather, it can use a place you named or asked it to remember, or an approximate network location from IPinfo. If that estimate disagrees with the Mac's time zone, Echo discards it. Set `ECHO_AI_NETWORK_LOCATION=0` to turn off the network lookup.
 - Activity keeps excerpts of what the Mac heard and how ChatGPT replied. Temporary audio is discarded. For the password-protected, loopback-only dashboard, run `python3 -B deployment/macos/run.py --chatgpt`.
 
@@ -68,6 +68,19 @@ In the native dashboard, open **Voice settings**, type a ChatGPT model ID availa
 ```sh
 uvx --from huggingface-hub hf download ggerganov/whisper.cpp ggml-tiny.bin --local-dir "$echo_config"
 ```
+
+## Use Work Mode
+
+Install Codex CLI and sign in with ChatGPT. Start Echo with the root of one local Git checkout.
+
+```sh
+codex login status
+./launch --chatgpt --work-repo "$PWD"
+```
+
+Say **“Work mode, explain how this project handles voice timeouts.”** Echo reads the job number immediately. Say **“Work status”** for the latest job or **“Work status 2”** for a specific job. Ordinary questions still get a short spoken reply through ChatGPT plan sharing.
+
+The worker runs read-only Codex investigations on the Mac where Echo is launched. The paired Dot can submit work, so enable it where you control who can speak to the device. Jobs run one at a time and time out after five minutes. Queued jobs and recent results are stored per checkout. If Echo stops during a job, submit that job again after restarting.
 
 ## Run a local voice test
 
@@ -99,7 +112,7 @@ The fallback launcher uses the original pairing database and the Python bridge. 
 python3 -B deployment/macos/run.py --echomuse "$HOME/Developer/EchoMuse" --mock
 ```
 
-Add `--chatgpt` in place of `--mock` to restore ChatGPT mode. The bridge targets commit `ff7a65a07d6e71ba6173b47c6890fe009efef1ee`. Keep this checkout and its original data until the native controller passes the physical Dot checks.
+Add `--chatgpt` in place of `--mock` to restore ChatGPT mode. Open `/echo` for the Echo AI dashboard. The bridge adds fleet and per-device settings, Wi-Fi management, software updates, and an on-demand device console using EchoMuse’s existing APIs. The original EchoMuse management tools remain available at `/dashboard`. The bridge targets commit `ff7a65a07d6e71ba6173b47c6890fe009efef1ee`. Keep this checkout and its original data until the native controller passes the physical Dot checks.
 
 ## Enable OpenAI Realtime
 
