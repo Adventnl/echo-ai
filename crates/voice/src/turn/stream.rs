@@ -3,7 +3,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use echo_protocol::{
     AudioFormat, ClientEvent, ErrorCode, MAX_FRAME_BYTES, MAX_INPUT_SECONDS, MAX_OUTPUT_SECONDS,
-    Outcome, ServerEvent,
+    MAX_REPLY_CHARS, MAX_TRANSCRIPT_CHARS, Outcome, ServerEvent,
 };
 use tokio::time::{Instant, sleep_until};
 
@@ -92,6 +92,9 @@ impl Turn {
                     }
                 }
                 event = session.next_event() => {
+                    if matches!(&event, Err(ProviderError::UsageLimit)) && self.phase == Phase::Speaking {
+                        send_audio(endpoint, self.output.finish()).await?;
+                    }
                     if let Some(outcome) = self.handle_provider(event?, endpoint).await? {
                         return Ok(outcome);
                     }
@@ -165,6 +168,18 @@ impl Turn {
             {
                 self.phase = Phase::Thinking;
                 send(endpoint, ServerEvent::Thinking).await?;
+            }
+            ProviderEvent::Transcript(text) if self.phase == Phase::Thinking => {
+                if text.trim().is_empty() || text.chars().count() > MAX_TRANSCRIPT_CHARS {
+                    return Err(ProviderError::Response.into());
+                }
+                send(endpoint, ServerEvent::Transcript { text }).await?;
+            }
+            ProviderEvent::Reply(text) if self.phase == Phase::Thinking => {
+                if text.trim().is_empty() || text.chars().count() > MAX_REPLY_CHARS {
+                    return Err(ProviderError::Response.into());
+                }
+                send(endpoint, ServerEvent::Reply { text }).await?;
             }
             ProviderEvent::Audio(pcm)
                 if matches!(self.phase, Phase::Thinking | Phase::Speaking) =>

@@ -1,7 +1,10 @@
 mod auth;
 mod device;
+mod model;
 
-use std::sync::Arc;
+pub(crate) use model::ChatGptModel;
+
+use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::Result;
 use axum::{
@@ -9,7 +12,7 @@ use axum::{
     extract::{DefaultBodyLimit, Request, State},
     http::{HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::{get, post, put},
 };
 use serde_json::json;
@@ -17,40 +20,64 @@ use tokio::sync::{Mutex, Semaphore};
 
 use crate::{live::Live, store::Store};
 
+#[derive(Clone, Copy)]
+pub(crate) enum Access {
+    Local,
+    Lan,
+}
+
 #[derive(Clone)]
 struct Dashboard {
     live: Live,
     store: Store,
     host: String,
     origin: String,
+    access: Access,
     login_slots: Arc<Semaphore>,
     palette_write: Arc<Mutex<()>>,
+    model: Option<ChatGptModel>,
 }
 
-pub fn router(live: Live, store: Store, port: u16) -> Router {
-    let host = format!("127.0.0.1:{port}");
+pub(crate) fn router(
+    live: Live,
+    store: Store,
+    address: SocketAddr,
+    access: Access,
+    model: Option<ChatGptModel>,
+) -> Router {
+    let host = address.to_string();
     let state = Dashboard {
         live,
         store,
         origin: format!("http://{host}"),
+        access,
         host,
         login_slots: Arc::new(Semaphore::new(2)),
         palette_write: Arc::new(Mutex::new(())),
+        model,
     };
-    let protected = Router::new()
-        .route("/api/auth/me", get(auth::me))
-        .route("/api/auth/logout", post(auth::logout))
+    let devices = Router::new()
         .route("/api/devices", get(device::list))
         .route("/api/echo/status", get(device::status))
+        .route("/api/echo/chatgpt-model", get(model::load).put(model::save))
         .route("/api/echo/{id}/ring", get(device::ring))
         .route("/api/echo/{id}/ring/{phase}", put(device::save_ring))
         .route("/api/echo/{id}/preview", post(device::preview))
         .route("/api/echo/{id}/volume", put(device::volume))
         .route("/api/devices/{id}/identify", post(device::identify))
-        .route("/api/devices/{id}/logs", get(device::logs))
-        .route_layer(middleware::from_fn_with_state(state.clone(), auth::require));
-    Router::new()
-        .merge(protected)
+        .route("/api/devices/{id}/logs", get(device::logs));
+    let api = match access {
+        Access::Local => devices
+            .route("/api/auth/me", get(auth::me))
+            .route("/api/auth/logout", post(auth::logout))
+            .route_layer(middleware::from_fn_with_state(state.clone(), auth::require))
+            .route("/api/auth/login", post(auth::login)),
+        Access::Lan => devices.route(
+            "/api/auth/me",
+            get(|| async { Json(json!({"role": "admin", "signInRequired": false})) }),
+        ),
+    };
+    api.route("/", get(|| async { Redirect::to("/echo") }))
         .route(
             "/echo",
             get(|| async {
@@ -61,7 +88,6 @@ pub fn router(live: Live, store: Store, port: u16) -> Router {
             }),
         )
         .route("/echo-assets/{file}", get(assets))
-        .route("/api/auth/login", post(auth::login))
         .layer(DefaultBodyLimit::max(4096))
         .layer(middleware::from_fn_with_state(state.clone(), local_request))
         .with_state(state)
@@ -73,10 +99,11 @@ async fn local_request(State(state): State<Dashboard>, request: Request, next: N
         .get(header::HOST)
         .and_then(|value| value.to_str().ok());
     let origin = request.headers().get(header::ORIGIN);
-    if host != Some(state.host.as_str())
-        || (request.method() != Method::GET
-            && origin.is_some_and(|value| value.as_bytes() != state.origin.as_bytes()))
-    {
+    let wrong_origin = match origin {
+        Some(value) => value.as_bytes() != state.origin.as_bytes(),
+        None => matches!(state.access, Access::Lan),
+    };
+    if host != Some(state.host.as_str()) || (request.method() != Method::GET && wrong_origin) {
         return ApiError::new(StatusCode::FORBIDDEN, "Open Echo AI at its local address.")
             .into_response();
     }
@@ -108,10 +135,55 @@ async fn assets(axum::extract::Path(file): axum::extract::Path<String>) -> Respo
             "text/javascript; charset=utf-8",
             include_str!("../../dashboard/controller.js"),
         ),
+        "activity.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/activity.js"),
+        ),
+        "voice-settings.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/voice-settings.js"),
+        ),
         "ring.js" => asset(
             "text/javascript; charset=utf-8",
             include_str!("../../dashboard/ring.js"),
         ),
+        "view.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/view.js"),
+        ),
+        "fleet.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/fleet.js"),
+        ),
+        "history.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/history.js"),
+        ),
+        "device-settings.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/device-settings.js"),
+        ),
+        "echomuse.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/echomuse.js"),
+        ),
+        "echo-config.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/echo-config.js"),
+        ),
+        "echo-network.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/echo-network.js"),
+        ),
+        "echo-console.js" => asset(
+            "text/javascript; charset=utf-8",
+            include_str!("../../dashboard/echo-console.js"),
+        ),
+        "inter-latin.woff2" => (
+            [(header::CONTENT_TYPE, "font/woff2")],
+            &include_bytes!("../../dashboard/inter-latin.woff2")[..],
+        )
+            .into_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }

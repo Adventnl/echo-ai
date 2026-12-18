@@ -11,7 +11,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use bytes::{Bytes, BytesMut};
 use echo_protocol::{
-    ClientEvent, MAX_FRAME_BYTES, Outcome, ServerEvent,
+    ClientEvent, ErrorCode, MAX_FRAME_BYTES, Outcome, ServerEvent,
     dot::{Capture, Command, SPEAKER_END, SPEAKER_PERIOD_BYTES, speaker_period},
 };
 use tokio::{
@@ -93,6 +93,8 @@ impl Turn {
                             *capturing = false;
                             self.stage(Phase::Thinking, "Thinking");
                         }
+                        ServerEvent::Reply { text } => self.live.log("info", "voice-reply", &text),
+                        ServerEvent::Transcript { text } => self.live.log("info", "voice-transcript", &text),
                         ServerEvent::Speaking => {
                             if *capturing { self.close_capture("end_of_speech").await?; }
                             *capturing = false;
@@ -105,7 +107,14 @@ impl Turn {
                             }
                             return Ok(outcome);
                         }
-                        ServerEvent::Error { code } => return Err(core::voice_error(code)),
+                        ServerEvent::Error { code } => {
+                            if code == ErrorCode::ProviderUsageLimit && audio.speaking
+                                && let Err(error) = audio.finish(self).await
+                            {
+                                self.live.log("warn", "echo-ai", &error.to_string());
+                            }
+                            return Err(core::voice_error(code));
+                        }
                         ServerEvent::Ready { .. } => anyhow::bail!("unexpected Core handshake"),
                     },
                     Message::Binary(pcm) => {
@@ -147,7 +156,7 @@ impl Turn {
         if capturing && let Err(error) = self.close_capture("turn_ended").await {
             self.live.log("warn", "echo-ai", &error.to_string());
         }
-        if !matches!(result, Ok(Outcome::Completed)) && audio.speaking {
+        if !matches!(result, Ok(Outcome::Completed)) && audio.speaking && !audio.played {
             let _ = self.command(Command::SpeakerFlush).await;
             if !audio.eos {
                 let _ = self.frame(SPEAKER_END).await;
@@ -188,6 +197,7 @@ struct Speaker {
     next_period: Option<Instant>,
     speaking: bool,
     eos: bool,
+    played: bool,
 }
 
 impl Speaker {
@@ -224,6 +234,7 @@ impl Speaker {
         timeout(Duration::from_secs(4), turn.playback.notified())
             .await
             .context("Dot did not confirm speaker playback")?;
+        self.played = true;
         Ok(())
     }
 }

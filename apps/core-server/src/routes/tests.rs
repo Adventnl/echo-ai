@@ -1,6 +1,7 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{io::Write, net::SocketAddr, sync::Arc, time::Duration};
 
 use echo_protocol::{AudioFormat, ClientEvent, ErrorCode, Outcome, ServerEvent};
+use echo_provider_local_command::LocalCommandProvider;
 use echo_provider_mock::MockProvider;
 use futures_util::{SinkExt, StreamExt};
 use tokio::{
@@ -25,20 +26,35 @@ struct TestCore {
 
 impl TestCore {
     async fn start(slots: usize) -> Self {
+        Self::with_provider(slots, Arc::new(MockProvider)).await
+    }
+
+    async fn with_provider(slots: usize, provider: Arc<dyn VoiceProvider>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let state = CoreState::new(Arc::new(MockProvider), TOKEN.into(), slots);
+        let state = CoreState::new(provider, TOKEN.into(), slots);
         let listener =
             tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
         Self { address, listener }
     }
 
     async fn connect(&self, token: Option<&str>) -> Result<Client, Error> {
+        self.connect_with_headers(token, &[]).await
+    }
+
+    async fn connect_with_headers(
+        &self,
+        token: Option<&str>,
+        headers: &[&'static str],
+    ) -> Result<Client, Error> {
         let mut request = format!("ws://{}{VOICE_PATH}", self.address).into_client_request()?;
         if let Some(token) = token {
             request
                 .headers_mut()
                 .insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+        }
+        for &header in headers {
+            request.headers_mut().insert(header, "1".parse().unwrap());
         }
         timeout(Duration::from_secs(2), connect_async(request))
             .await
@@ -63,6 +79,56 @@ impl TestCore {
             response.json::<StatusResponse>().await.unwrap().status,
         )
     }
+}
+
+#[tokio::test]
+async fn transcript_requires_its_own_opt_in() {
+    let script =
+        std::env::temp_dir().join(format!("echo-transcript-test-{}.sh", std::process::id()));
+    std::fs::File::create_new(&script)
+        .unwrap()
+        .write_all(
+            br#"printf question > "${2%.pcm}.transcript"
+printf answer > "${2%.pcm}.txt"
+cat "$1" > "$2""#,
+        )
+        .unwrap();
+    let provider = LocalCommandProvider::new("/bin/sh".into(), script.clone());
+    let core = TestCore::with_provider(2, Arc::new(provider)).await;
+    for headers in [
+        vec![REPLY_TEXT_HEADER],
+        vec![REPLY_TEXT_HEADER, TRANSCRIPT_TEXT_HEADER],
+    ] {
+        let mut client = core
+            .connect_with_headers(Some(TOKEN), &headers)
+            .await
+            .unwrap();
+        begin(&mut client).await;
+        client
+            .send(Message::Binary(
+                [1000i16.to_le_bytes(); 1280].concat().into(),
+            ))
+            .await
+            .unwrap();
+        send(&mut client, ClientEvent::FinishInput).await;
+        assert_eq!(event(&mut client).await, ServerEvent::Thinking);
+        if headers.contains(&TRANSCRIPT_TEXT_HEADER) {
+            assert_eq!(
+                event(&mut client).await,
+                ServerEvent::Transcript {
+                    text: "question".into()
+                }
+            );
+        }
+        assert_eq!(
+            event(&mut client).await,
+            ServerEvent::Reply {
+                text: "answer".into()
+            }
+        );
+        assert_eq!(event(&mut client).await, ServerEvent::Speaking);
+    }
+    std::fs::remove_file(script).unwrap();
 }
 
 impl Drop for TestCore {

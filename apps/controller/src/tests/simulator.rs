@@ -230,10 +230,35 @@ async fn mock_voice(mut socket: WebSocket, turns: mpsc::Sender<u8>) -> Result<()
         ensure!(serde_json::from_str::<ClientEvent>(&finish)? == ClientEvent::FinishInput);
     }
     event(&mut socket, ServerEvent::Thinking).await?;
+    if marker == 1 {
+        event(
+            &mut socket,
+            ServerEvent::Transcript {
+                text: "Simulated user question.".into(),
+            },
+        )
+        .await?;
+        event(
+            &mut socket,
+            ServerEvent::Reply {
+                text: "Simulated model reply.".into(),
+            },
+        )
+        .await?;
+    }
     event(&mut socket, ServerEvent::Speaking).await?;
     socket
         .send(ServerFrame::Binary(vec![1, 0, 2, 0].into()))
         .await?;
+    if marker == 4 {
+        return event(
+            &mut socket,
+            ServerEvent::Error {
+                code: ErrorCode::ProviderUsageLimit,
+            },
+        )
+        .await;
+    }
     event(
         &mut socket,
         ServerEvent::Finished {

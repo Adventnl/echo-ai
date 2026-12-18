@@ -8,6 +8,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 import em_api
 import em_auth
+from em_config_sections import SECTIONS
 import em_db
 import em_http
 import em_scenes
@@ -27,8 +28,11 @@ def install(profiles, backend, health_url, mode, selected):
     writes = asyncio.Lock()
 
     async def page(_request):
+        # xterm generates instance styles for character geometry and its theme.
         return web.FileResponse(ASSETS / "index.html", headers={
-            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": (
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+            ),
         })
 
     @em_auth.require_auth
@@ -41,7 +45,7 @@ def install(profiles, backend, health_url, mode, selected):
         except (ClientError, TimeoutError):
             pass
         return em_http.ok({
-            "core": online, "mode": mode,
+            "core": online, "mode": mode, "echoMuseSections": SECTIONS,
             "audio": {key: backend.can_serve(device) for key, device in em_state.devices.items()
                       if selected(key)},
             "wakeModels": {key: device.oww_model for key, device in em_state.devices.items()},

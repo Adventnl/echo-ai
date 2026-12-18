@@ -40,6 +40,7 @@ pub(super) async fn exchange(
             message = receive(&mut socket) => match message? {
                 Message::Text(text) => match serde_json::from_str(&text)? {
                     ServerEvent::Thinking | ServerEvent::Speaking => sending = false,
+                    ServerEvent::Reply { .. } | ServerEvent::Transcript { .. } => {}
                     ServerEvent::Finished { outcome: Outcome::Completed } if !reply.is_empty() => return Ok(reply),
                     ServerEvent::Finished { outcome: Outcome::NoSpeech } => bail!("Core heard no speech"),
                     ServerEvent::Finished { outcome } => bail!("voice turn ended: {outcome:?}"),

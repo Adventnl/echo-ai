@@ -6,6 +6,10 @@ pub const READY_PATH: &str = "/ready";
 pub const VOICE_PATH: &str = "/v1/connect/voice";
 pub const VOICE_TOKEN_ENV: &str = "ECHO_AI_VOICE_TOKEN";
 pub const MAX_FRAME_BYTES: usize = 8 * 1024;
+pub const REPLY_TEXT_HEADER: &str = "echo-reply-text";
+pub const TRANSCRIPT_TEXT_HEADER: &str = "echo-transcript-text";
+pub const MAX_REPLY_CHARS: usize = 512;
+pub const MAX_TRANSCRIPT_CHARS: usize = 512;
 pub const MAX_INPUT_SECONDS: usize = 30;
 pub const MAX_OUTPUT_SECONDS: usize = 40;
 
@@ -44,7 +48,7 @@ pub enum ClientEvent {
     Cancel,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerEvent {
     Ready {
@@ -53,6 +57,12 @@ pub enum ServerEvent {
         output: AudioFormat,
     },
     Thinking,
+    Transcript {
+        text: String,
+    },
+    Reply {
+        text: String,
+    },
     Speaking,
     Finished {
         outcome: Outcome,

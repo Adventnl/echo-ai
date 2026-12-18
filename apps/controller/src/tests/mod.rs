@@ -49,6 +49,94 @@ async fn import_login_and_reset() -> Result<()> {
 }
 
 #[tokio::test]
+async fn lan_dashboard_opens_without_credentials() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let target = fixture.state();
+    import_dot(&target, fixture.import()).await?;
+    let store = Store::new(target);
+    let core = Core::new("127.0.0.1:8780".parse()?, "mock".into(), VOICE_TOKEN)?;
+    let (updates, _receiver) = mpsc::channel(128);
+    let live = Live::new(store.dot()?, core, store.palettes()?, updates);
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let app = dashboard::router(live, store.clone(), address, dashboard::Access::Lan, None);
+    let web = tokio::spawn(axum::serve(listener, app).into_future());
+
+    let base = format!("http://{address}");
+    let client = reqwest::Client::new();
+    let page = client.get(&base).send().await?.error_for_status()?;
+    assert_eq!(page.url().path(), "/echo");
+    let page = page.text().await?;
+    assert!(page.contains("Total devices"));
+    assert!(page.contains(r#"id="logs" aria-label="Device logs" hidden"#));
+    for (file, content_type) in [
+        ("dashboard.js", "text/javascript; charset=utf-8"),
+        ("history.js", "text/javascript; charset=utf-8"),
+        ("inter-latin.woff2", "font/woff2"),
+    ] {
+        let asset = client
+            .get(format!("{base}/echo-assets/{file}"))
+            .send()
+            .await?;
+        assert_eq!(asset.status(), 200);
+        assert_eq!(asset.headers()[reqwest::header::CONTENT_TYPE], content_type);
+    }
+    let access: Value = client
+        .get(format!("{base}/api/auth/me"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    assert_eq!(access, json!({"role":"admin", "signInRequired":false}));
+    client
+        .get(format!("{base}/api/devices"))
+        .send()
+        .await?
+        .error_for_status()?;
+    assert_eq!(
+        client
+            .get(format!("{base}/api/echo/chatgpt-model"))
+            .send()
+            .await?
+            .status(),
+        404
+    );
+    assert_eq!(
+        client
+            .get(&base)
+            .header("host", "invalid.example")
+            .send()
+            .await?
+            .status(),
+        403
+    );
+    let ring = format!("{base}/api/echo/{ID}/ring/listening");
+    let save = || client.put(&ring).json(&json!({"colors":["#ff0000"]}));
+    assert_eq!(save().send().await?.status(), 403);
+    assert_eq!(
+        save()
+            .header("origin", "http://invalid.example")
+            .send()
+            .await?
+            .status(),
+        403
+    );
+    save()
+        .header("origin", &base)
+        .send()
+        .await?
+        .error_for_status()?;
+    assert_eq!(
+        store.palettes()?[&crate::ring::Phase::Listening],
+        ["#ff0000"]
+    );
+    assert!(store.password_ready().is_err());
+    web.abort();
+    Ok(())
+}
+
+#[tokio::test]
 async fn simulated_dot_tls_voice_and_dashboard() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(20), simulated_dot()).await?
 }
@@ -81,7 +169,17 @@ async fn simulated_dot() -> Result<()> {
     tokio::spawn(server.into_future());
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let local = listener.local_addr()?;
-    let app: Router = dashboard::router(live.clone(), store.clone(), local.port());
+    let model = dashboard::ChatGptModel {
+        path: fixture.state().with_extension("model"),
+        fallback: "gpt-6-luna".into(),
+    };
+    let app: Router = dashboard::router(
+        live.clone(),
+        store.clone(),
+        local,
+        dashboard::Access::Local,
+        Some(model.clone()),
+    );
     let web = tokio::spawn(axum::serve(listener, app).into_future());
 
     let client = reqwest::Client::new();
@@ -94,9 +192,11 @@ async fn simulated_dot() -> Result<()> {
             .await?
             .text()
             .await?
-            .contains("Device console")
+            .contains("Total devices")
     );
     assert_eq!(client.get(url("/api/devices")).send().await?.status(), 401);
+    let model_url = url("/api/echo/chatgpt-model");
+    assert_eq!(client.get(&model_url).send().await?.status(), 401);
     assert_eq!(
         client
             .get(url("/echo"))
@@ -115,6 +215,46 @@ async fn simulated_dot() -> Result<()> {
     let set_cookie = response.headers()["set-cookie"].to_str()?;
     assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("SameSite=Strict"));
     let cookie = set_cookie.split(';').next().unwrap();
+    let get_model = || client.get(&model_url).header("cookie", cookie);
+    let save_model = |id: &str| {
+        client
+            .put(&model_url)
+            .header("cookie", cookie)
+            .json(&json!({"model": id}))
+    };
+    assert_eq!(
+        get_model()
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await?,
+        json!({"model": "gpt-6-luna"})
+    );
+    assert_eq!(
+        save_model("gpt-6.1-sol")
+            .header("origin", "http://invalid.example")
+            .send()
+            .await?
+            .status(),
+        403
+    );
+    save_model("gpt-6.1-sol")
+        .header("origin", &base)
+        .send()
+        .await?
+        .error_for_status()?;
+    assert_eq!(save_model("../wrong").send().await?.status(), 400);
+    assert_eq!(std::fs::read_to_string(model.path)?, "gpt-6.1-sol");
+    assert_eq!(
+        get_model()
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await?,
+        json!({"model": "gpt-6.1-sol"})
+    );
     let ring = url(&format!("/api/echo/{ID}/ring/listening"));
     assert_eq!(
         client
@@ -201,6 +341,14 @@ async fn simulated_dot() -> Result<()> {
     dot.wait_command("mic_stop").await?;
     idle(&live).await?;
 
+    dot.button(false).await?;
+    dot.wait_mic_start(true).await?;
+    dot.pcm(4).await?;
+    assert_eq!(core_starts.recv().await, Some(4));
+    dot.reply().await?;
+    dot.wait_mic_start(false).await?;
+    idle(&live).await?;
+
     dot.control(json!({"type":"mute_state", "muted":false}))
         .await?;
     drop(dot);
@@ -224,6 +372,29 @@ async fn simulated_dot() -> Result<()> {
         .json()
         .await?;
     assert_eq!(status["core"], true);
+    let logs: Vec<Value> = client
+        .get(url(&format!("/api/devices/{ID}/logs")))
+        .header("cookie", cookie)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    assert!(
+        logs.iter().any(|entry| entry["source"] == "voice-reply"
+            && entry["message"] == "Simulated model reply.")
+    );
+    assert!(
+        logs.iter()
+            .any(|entry| entry["source"] == "voice-transcript"
+                && entry["message"] == "Simulated user question.")
+    );
+    assert!(logs.iter().any(|entry| {
+        entry["level"] == "error"
+            && entry["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("usage limit"))
+    }));
     client
         .post(url(&format!("/api/devices/{ID}/identify")))
         .header("cookie", cookie)

@@ -73,6 +73,19 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.put(url, headers=admin, json={"colors": None})).status, 200)
         self.assertIsNone(self.ring.Profiles(self.path).get("dot", "listening"))
 
+    async def test_dashboard_serves_the_fleet_view_and_reports_config_categories(self):
+        page = await self.client.get("/echo")
+        self.assertEqual(page.status, 200)
+        self.assertIn("Total devices", await page.text())
+        self.assertEqual((await self.client.get("/echo-assets/inter-latin.woff2")).status, 200)
+        self.assertEqual((await self.client.get("/api/echo/status")).status, 401)
+        viewer = await self.authorize("viewer")
+        with patch("dashboard.em_state.devices", {}):
+            status = await self.client.get("/api/echo/status", headers=viewer)
+        sections = (await status.json())["echoMuseSections"]
+        self.assertEqual(sections["playback"]["label"], "Playback")
+        self.assertIn("owwThreshold", sections["wakeword"]["keys"])
+
     async def test_preview_expires_and_cannot_interrupt_voice(self):
         admin = await self.authorize("operator")
         url = "/api/echo/dot/preview"

@@ -2,6 +2,7 @@
 
 import argparse
 import getpass
+from hashlib import sha256
 import ipaddress
 import json
 import os
@@ -15,6 +16,9 @@ import tempfile
 import time
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
+
+from chatgpt.model import DEFAULT_MODEL, MODEL_ENV, MODEL_FILE_ENV
+from chatgpt.work import DATABASE_ENV
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,10 +79,15 @@ def stop_processes(processes):
 def chatgpt_config(env):
     directory = Path.home() / ".config/echo-ai"
     python = directory / "chatgpt-venv/bin/python"
-    if not python.is_file() or not shutil.which("whisper-cli"):
+    if not python.is_file():
         raise ValueError("Install the ChatGPT voice dependencies first. See README.md.")
-    if not (directory / "ggml-tiny.bin").is_file():
-        raise ValueError("Install the Whisper model first. See README.md.")
+    whisper = (directory / "ggml-tiny.bin").is_file() and shutil.which("whisper-cli")
+    if env.get("ECHO_AI_SPEECH_LANGUAGE") != "auto":
+        dictation = prepare_dictation()
+        if dictation:
+            env["ECHO_AI_DICTATION"] = str(dictation)
+    if "ECHO_AI_DICTATION" not in env and not whisper:
+        raise ValueError("Set up Apple dictation or Whisper first. See README.md.")
     if not (directory / "chatgpt-account.json").is_file():
         raise ValueError("Authorize Echo AI with ChatGPT first. See README.md.")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -88,6 +97,43 @@ def chatgpt_config(env):
         f'program = {json.dumps(str(python), ensure_ascii=False)}\n'
         f'script = {json.dumps(str(CHATGPT / "turn.py"), ensure_ascii=False)}\n'
     )
+
+
+def work_command(repository, env):
+    codex = shutil.which("codex")
+    if not codex:
+        raise ValueError("Install Codex CLI and sign in with ChatGPT to use work mode.")
+    repository = repository.expanduser().resolve()
+    root = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=repository,
+                          capture_output=True, text=True, timeout=5, check=False)
+    if root.returncode or Path(root.stdout.rstrip()).resolve() != repository:
+        raise ValueError("--work-repo must point to the root of a Git checkout.")
+    config = Path.home() / ".config/echo-ai"
+    key = sha256(os.fsencode(repository)).hexdigest()
+    database = config / f"work-{key}.sqlite3"
+    env[DATABASE_ENV] = str(database)
+    return [config / "chatgpt-venv/bin/python", "-B", CHATGPT / "work_worker.py",
+            database, repository, Path(codex).resolve()]
+
+
+def prepare_dictation():
+    if int(os.uname().release.split(".", 1)[0]) < 25:
+        return None
+    source = CHATGPT / "dictate.swift"
+    helper = TARGET / "release/echo-dictate"
+    if not helper.is_file() or helper.stat().st_mtime_ns < source.stat().st_mtime_ns:
+        try:
+            with tempfile.TemporaryDirectory(dir=helper.parent) as work:
+                binary = Path(work) / "echo-dictate"
+                subprocess.run(
+                    ["xcrun", "swiftc", "-parse-as-library", "-O", source, "-o", binary],
+                    check=True, timeout=30,
+                )
+                binary.replace(helper)
+        except (OSError, subprocess.SubprocessError):
+            print("Apple dictation is unavailable. Install current Xcode tools or use Whisper.", file=sys.stderr)
+            return None
+    return helper
 
 
 def legacy_controller(args, env):
@@ -107,8 +153,17 @@ def legacy_controller(args, env):
 
 
 def run(args):
+    if args.echomuse is not None and args.lan_dashboard:
+        raise ValueError("--lan-dashboard requires the native controller.")
+    if args.work_repo is not None and not args.chatgpt:
+        raise ValueError("--work-repo requires --chatgpt.")
+    if args.lan_dashboard and not (args.chatgpt or args.realtime):
+        args.mock = True
     env = controller_environment(args.interface)
     env["ECHO_AI_MODE"] = "mock" if args.mock else "chatgpt" if args.chatgpt else "realtime"
+    if args.chatgpt:
+        env[MODEL_ENV] = env.get(MODEL_ENV) or DEFAULT_MODEL
+        env[MODEL_FILE_ENV] = str(Path.home() / ".config/echo-ai/chatgpt-model")
     opener = build_opener(ProxyHandler({}))
     if healthy(opener):
         raise ValueError("Core is already running on port 8780. Stop it before launching.")
@@ -125,13 +180,18 @@ def run(args):
         command.extend([
             "serve", "--wifi-ip", env["SERVER_IP"], "--device-port", str(args.device_port),
             "--discovery-port", env.get("SERVER_PORT", "8767"), "--mode", env["ECHO_AI_MODE"],
+            "--dashboard-port", str(args.dashboard_port),
         ])
+        if args.lan_dashboard:
+            command.append("--lan-dashboard")
     subprocess.run(
         ["cargo", "build", "--locked", "--release", *packages, "--target-dir", TARGET],
         cwd=ROOT, env=env, check=True,
     )
 
     core_env = env.copy()
+    core_env.pop(DATABASE_ENV, None)
+    work = work_command(args.work_repo, core_env) if args.work_repo is not None else None
     config = Path("config/development.example.toml" if args.mock else "config/openai.example.toml")
     chatgpt = chatgpt_config(core_env) if args.chatgpt else None
     if not (args.mock or args.chatgpt):
@@ -150,6 +210,8 @@ def run(args):
             temporary_config.write(chatgpt)
             temporary_config.flush()
             config = Path(temporary_config.name)
+        if work:
+            processes.append(subprocess.Popen(work, cwd=ROOT, env=core_env, start_new_session=True))
         core = subprocess.Popen(
             [TARGET / "release/echo-ai-core", "--config", config],
             cwd=ROOT, env=core_env,
@@ -162,7 +224,7 @@ def run(args):
             time.sleep(0.1)
         controller = subprocess.Popen(command, cwd=ROOT, env=env)
         processes.append(controller)
-        while core.poll() is None and controller.poll() is None:
+        while all(process.poll() is None for process in processes):
             time.sleep(0.25)
         raise ValueError("An Echo AI process stopped. Check its output and retry.")
     finally:
@@ -180,11 +242,15 @@ def main():
     parser.add_argument("--echomuse", type=Path, help="Roll back to the pinned controller checkout")
     parser.add_argument("--state", type=Path, help="Native controller state database")
     parser.add_argument("--device-port", type=int, default=8770, help="Dot TLS port")
+    parser.add_argument("--dashboard-port", type=int, default=8768, help="Native dashboard port")
+    parser.add_argument("--lan-dashboard", action="store_true", help="Open the native dashboard on Wi-Fi without sign-in (defaults to mock voice)")
     parser.add_argument("--interface", default="en0", help="Wi-Fi interface")
     parser.add_argument("--device-id", help="Device selection for the rollback controller")
+    parser.add_argument("--work-repo", type=Path, help="Git checkout for read-only Codex work")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mock", action="store_true", help="Reply with a test tone")
     mode.add_argument("--chatgpt", action="store_true", help="Use an authorized ChatGPT plan")
+    mode.add_argument("--realtime", action="store_true", help="Use OpenAI Realtime with an API key")
     signal.signal(signal.SIGTERM, stop)
     try:
         run(parser.parse_args())

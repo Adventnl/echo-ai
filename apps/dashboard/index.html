@@ -8,88 +8,220 @@
   <script type="module" src="/echo-assets/dashboard.js"></script>
 </head>
 <body>
+  <a class="skip" href="#content">Skip to content</a>
   <header class="bar">
-    <div class="bar-inner">
-      <a class="brand" href="/echo"><span class="brand-mark" aria-hidden="true"></span>Echo AI</a>
-      <div class="bar-actions">
-        <button id="signout" hidden>Sign out</button>
-      </div>
-    </div>
+    <a class="brand" href="#overview">Echo AI</a>
+    <button id="signout" hidden>Sign out</button>
   </header>
-  <main>
-    <form id="login" class="panel login" hidden>
-      <h1>Sign in</h1>
-      <label>Username<input name="username" autocomplete="username" required></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-      <button class="primary">Sign in</button>
-      <p class="feedback" id="login-error" role="alert"></p>
-    </form>
-    <p id="loading" role="status">Connecting to controller…</p>
-    <div id="workspace" hidden>
-      <div class="heading">
-        <h1>Device console</h1>
-        <label class="selector">Device <select id="devices"></select></label>
-      </div>
-      <p id="connection-error" class="feedback" role="status" hidden></p>
-      <section class="panel connection" aria-labelledby="connection-heading">
-        <div class="device-heading">
-          <div><h2 id="connection-heading">Connection</h2><p id="device-address"></p></div>
-          <span id="device-state" class="state"></span>
+  <form id="login" class="login panel" hidden>
+    <h1>Sign in</h1>
+    <label>Username<input name="username" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Sign in</button>
+    <p class="feedback" id="login-error" role="alert"></p>
+  </form>
+  <p id="loading" role="status">Connecting to Echo AI…</p>
+  <div id="workspace" hidden>
+    <aside class="sidebar">
+      <nav aria-label="Dashboard">
+        <a href="#overview" data-page="overview"><span class="nav-icon icon-overview" aria-hidden="true"></span>Overview</a>
+        <a href="#devices" data-page="devices"><span class="nav-icon icon-devices" aria-hidden="true"></span>Devices</a>
+        <a href="#voice" id="voice-link" data-page="voice" hidden><span class="nav-icon icon-voice" aria-hidden="true"></span>Voice settings</a>
+        <a href="#fleet-settings" id="fleet-settings-link" data-page="fleet-settings" hidden><span class="nav-icon icon-settings" aria-hidden="true"></span>Fleet settings</a>
+        <a href="#activity" id="activity-link" data-page="activity"><span class="nav-icon icon-activity" aria-hidden="true"></span>Activity</a>
+        <a href="#logs" id="logs-link" data-page="logs"><span class="nav-icon icon-logs" aria-hidden="true"></span>Diagnostics</a>
+      </nav>
+    </aside>
+    <main id="content" class="content" tabindex="-1">
+      <p id="connection-error" class="notice feedback" role="status" hidden></p>
+      <section id="fleet" aria-labelledby="fleet-title">
+        <header class="page-heading">
+          <h1 id="fleet-title" tabindex="-1">Overview</h1>
+        </header>
+        <div id="fleet-summary" class="summary-grid">
+          <div class="summary-card panel"><p>Total devices</p><strong id="fleet-total">—</strong><p id="fleet-pending"></p></div>
+          <div class="summary-card panel"><p>Online</p><strong id="fleet-online">—</strong><p id="fleet-offline"></p></div>
+          <div class="summary-card panel"><p>Voice service</p><strong id="fleet-core">—</strong><p id="fleet-provider"></p></div>
         </div>
-        <dl id="connection"></dl>
-        <p id="device-help"></p>
+        <section class="panel inventory" aria-labelledby="inventory-heading">
+          <header class="panel-header">
+            <h2 id="inventory-heading">Devices</h2>
+            <div class="actions">
+              <input id="device-search" type="search" aria-label="Search devices" placeholder="Search devices">
+              <select id="device-filter" aria-label="Filter devices by status">
+                <option value="all">All statuses</option><option value="online">Online</option>
+                <option value="offline">Offline</option><option value="pending">Pending approval</option>
+              </select>
+            </div>
+          </header>
+          <div class="table-wrap" id="fleet-table" hidden>
+            <table aria-label="Device inventory">
+              <thead><tr><th scope="col">Device</th><th scope="col">Status</th><th scope="col">Address</th><th scope="col">Firmware</th><th scope="col">Voice</th></tr></thead>
+              <tbody id="fleet-rows"></tbody>
+            </table>
+          </div>
+          <p id="fleet-empty" class="empty">Loading devices…</p>
+          <footer id="fleet-pagination" class="panel-footer" hidden>
+            <span id="fleet-range" role="status"></span>
+            <div id="fleet-page-actions" class="actions"><button id="fleet-prev">Previous</button><button id="fleet-next">Next</button></div>
+          </footer>
+        </section>
       </section>
-      <div class="columns">
-        <section class="panel ring-panel" aria-labelledby="ring-heading">
-          <h2 id="ring-heading">Light ring</h2>
-          <div class="ring-editor">
-            <div id="ring" class="ring" role="group" aria-label="Select an LED"><span id="ring-center"></span></div>
-            <div class="ring-fields">
-              <label>Voice phase<select id="phase">
-                <option value="listening">Listening</option><option value="thinking">Thinking</option>
-                <option value="speaking">Speaking</option><option value="complete">Complete</option>
-                <option value="error">Error or no speech</option>
-              </select></label>
-              <label class="color-field"><span id="color-label">Ring color</span><input id="color" type="color"></label>
-              <label class="check"><input id="individual" type="checkbox">Edit individual LEDs</label>
+
+      <div id="device-shell" hidden>
+        <a class="back-link" id="back-link" href="#devices">← Devices</a>
+        <header class="page-heading device-heading">
+          <div class="heading-line"><h1 id="device-name" tabindex="-1">Device</h1><span id="device-state" class="state"></span></div>
+          <div class="actions"><button id="approve" class="primary" hidden>Approve</button><button id="identify">Identify</button></div>
+        </header>
+        <p id="identify-result" class="feedback" role="status"></p>
+        <nav id="device-nav" class="tabs" aria-label="Device">
+          <a href="#device" data-tab="device">Status</a><a href="#settings" data-tab="settings">Settings</a>
+          <a href="#activity" data-tab="activity">Activity</a><a href="#logs" data-tab="logs">Logs</a>
+          <a href="#updates" data-tab="updates" hidden>Updates</a><a href="#console" data-tab="console" hidden>Console</a>
+        </nav>
+        <p id="device-empty" class="empty panel" hidden></p>
+        <section id="device" aria-label="Device status" hidden>
+          <p id="device-help" class="notice" hidden></p>
+          <div class="device-panels">
+            <section class="panel"><header class="panel-header"><h2>Device information</h2></header><dl id="telemetry" class="properties"></dl></section>
+            <section class="panel"><header class="panel-header"><h2>Resources</h2></header>
+              <div class="resource-list" id="resources"></div>
+              <dl id="connection" class="properties"></dl>
+            </section>
+          </div>
+        </section>
+
+        <section id="settings" aria-label="Device settings" hidden>
+          <div class="settings-layout">
+            <nav id="settings-nav" class="settings-nav" aria-label="Settings category">
+              <a data-category="speaker" href="#settings">Speaker</a>
+              <a data-category="ring" href="#settings">Light ring</a>
+              <a data-category="network" href="#settings">Network</a>
+            </nav>
+            <div>
+              <section class="panel setting" id="setting-speaker">
+                <header class="panel-header"><h2>Speaker</h2></header>
+                <div class="panel-body">
+                  <form id="volume-form" class="actions">
+                    <label>Volume (%) <input id="volume-input" type="number" min="0" max="100" required></label>
+                    <button id="volume-save" class="primary">Apply</button>
+                  </form>
+                  <p id="volume-result" class="feedback" role="status"></p>
+                </div>
+              </section>
+              <section class="panel setting" id="setting-ring" hidden>
+                <header class="panel-header"><h2>Light ring</h2></header>
+                <div class="panel-body">
+                  <div class="ring-editor">
+                    <div id="ring" class="ring" role="group" aria-label="Select an LED"><span id="ring-center"></span></div>
+                    <div class="ring-fields">
+                      <label>Voice phase<select id="phase">
+                        <option value="listening">Listening</option><option value="thinking">Thinking</option>
+                        <option value="speaking">Speaking</option><option value="complete">Complete</option>
+                        <option value="error">Error or no speech</option>
+                      </select></label>
+                      <label class="inline"><span id="color-label">Ring color</span><input id="color" type="color"></label>
+                      <label class="inline"><input id="individual" type="checkbox">Edit individual LEDs</label>
+                    </div>
+                  </div>
+                  <div class="actions"><button id="save" class="primary">Save color</button><button id="preview">Preview</button><button id="reset">Restore default</button></div>
+                  <p id="ring-result" class="feedback" role="status"></p>
+                </div>
+              </section>
+              <section class="panel setting" id="setting-network" hidden>
+                <header class="panel-header"><h2>Network</h2></header>
+                <dl id="network" class="properties"></dl>
+                <div id="wifi-tools" class="panel-body" hidden>
+                  <div class="actions"><button id="wifi-scan">Scan networks</button><select id="wifi-results" aria-label="Visible networks" hidden></select></div>
+                  <form id="wifi-form" class="wifi-form">
+                    <label>Network name<input id="wifi-ssid" required></label>
+                    <label>Passphrase<input id="wifi-pass" type="password" autocomplete="off"></label>
+                    <button class="primary">Switch network</button>
+                  </form>
+                  <p id="wifi-state" class="feedback" role="status"></p>
+                  <p id="wifi-result" class="feedback" role="status"></p>
+                </div>
+              </section>
+              <section class="panel setting" id="setting-upstream" hidden></section>
             </div>
           </div>
-          <div class="actions">
-            <button id="preview">Preview lights</button>
-            <button id="save" class="primary">Save color</button>
-            <button id="reset">Use default</button>
-          </div>
-          <p id="ring-result" class="feedback" role="status"></p>
         </section>
-        <section class="panel telemetry" aria-labelledby="telemetry-heading">
-          <h2 id="telemetry-heading">Device status</h2>
-          <dl id="telemetry"></dl>
-          <div class="actions"><button id="identify">Identify device</button></div>
-          <form id="volume-form" class="actions volume">
-            <label>Set volume (%) <input id="volume-input" type="number" min="0" max="100" required></label>
-            <button id="volume-save">Apply</button>
-          </form>
-          <p id="volume-result" class="feedback" role="status"></p>
-          <p id="identify-result" class="feedback" role="status"></p>
+
+        <section id="activity" aria-label="Voice activity" hidden>
+          <section id="turn-summary" class="panel" hidden></section>
+          <section class="panel chart-panel">
+            <header class="panel-header"><div><h2>Voice activity</h2><p id="chart-range" class="muted"></p></div>
+              <label class="inline">Group by <select id="log-period"><option value="hour">Hour</option><option value="day" selected>Day</option></select></label>
+            </header>
+            <div class="panel-body">
+              <div id="log-chart" class="chart" aria-label="Voice events by period" hidden></div>
+              <p id="log-message" class="muted" role="status"></p>
+              <div class="actions chart-pages"><button id="earlier-chart" hidden>Earlier periods</button><button id="later-chart" hidden>Later periods</button></div>
+            </div>
+          </section>
+          <section id="voice-events" class="panel" hidden>
+            <header class="panel-header"><h2 id="event-heading">Voice events</h2><button id="clear-period" hidden>Show all periods</button></header>
+            <div id="activity-events" class="event-list"></div>
+          </section>
+          <p id="activity-result" class="feedback" role="status"></p>
+        </section>
+
+        <section id="logs" aria-label="Device logs" hidden>
+          <section class="panel">
+            <header class="panel-header"><h2>Device logs</h2>
+              <div class="actions">
+                <select id="log-window" aria-label="Log date range">
+                  <option value="latest">Latest</option><option value="today">Today</option>
+                  <option value="week">Last 7 days</option><option value="older">Before last 7 days</option>
+                </select>
+                <select id="log-filter" aria-label="Log event type">
+                  <option value="all">All events</option><option value="errors">Warnings and errors</option><option value="voice">Voice events</option>
+                </select>
+              </div>
+            </header>
+            <p id="diagnostic-empty" class="empty" role="status"></p>
+            <div id="diagnostic-events" class="event-list"></div>
+            <footer class="panel-footer" id="log-pages" hidden>
+              <span id="log-page-number" role="status"></span>
+              <div class="actions"><button id="latest-logs">Newer events</button><button id="older-logs">Older events</button></div>
+            </footer>
+          </section>
+          <p id="log-result" class="feedback" role="status"></p>
+        </section>
+        <section id="updates" aria-label="Firmware updates" hidden></section>
+        <section id="console" aria-label="Device console" hidden>
+          <div class="panel">
+            <header class="panel-header"><h2>Device console</h2>
+              <div class="actions"><button id="console-connect" class="primary">Connect</button><button id="console-disconnect" hidden>Disconnect</button></div>
+            </header>
+            <p id="console-result" class="feedback panel-body" role="status"></p>
+            <div id="console-terminal" hidden></div>
+          </div>
         </section>
       </div>
-      <section class="panel activity" aria-labelledby="activity-heading">
-        <div class="device-heading">
-          <h2 id="activity-heading">Activity &amp; logs</h2>
-          <label>Show <select id="log-filter"><option value="all">All logs</option><option value="voice">Voice activity</option><option value="errors">Warnings and errors</option></select></label>
-        </div>
-        <p id="log-message" role="status"></p>
-        <div class="log-scroll"><table>
-          <thead><tr><th scope="col">Time</th><th scope="col">Source</th><th scope="col">Message</th></tr></thead>
-          <tbody id="logs"></tbody>
-        </table></div>
-        <div class="actions log-pages">
-          <button id="latest-logs" hidden>Latest logs</button>
-          <button id="older-logs" hidden>Older logs</button>
-        </div>
-        <p id="log-result" class="feedback" role="status"></p>
+      <section id="fleet-settings" hidden>
+        <header class="page-heading"><h1 tabindex="-1">Fleet settings</h1></header>
+        <div class="settings-layout"><nav id="fleet-config-nav" class="settings-nav" aria-label="Fleet configuration categories"></nav><section id="fleet-config" class="panel"></section></div>
       </section>
-    </div>
-  </main>
+      <section id="voice" hidden>
+        <header class="page-heading"><h1 tabindex="-1">Voice settings</h1></header>
+        <section class="panel narrow">
+          <header class="panel-header"><h2>ChatGPT model</h2></header>
+          <div class="panel-body">
+            <form id="model-form" hidden>
+              <label for="chatgpt-model">Model ID</label>
+              <div class="actions model-actions">
+                <input id="chatgpt-model" type="text" maxlength="128" spellcheck="false" autocomplete="off" autocapitalize="none" required>
+                <button type="submit" class="primary" id="model-save">Save model</button>
+              </div>
+            </form>
+            <button id="model-retry" hidden>Retry</button>
+            <p id="model-result" class="feedback" role="status"></p>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
 </body>
 </html>

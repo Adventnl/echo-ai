@@ -7,7 +7,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use echo_protocol::{HEALTH_PATH, MAX_FRAME_BYTES, READY_PATH, Status, StatusResponse, VOICE_PATH};
+use echo_protocol::{
+    HEALTH_PATH, MAX_FRAME_BYTES, READY_PATH, REPLY_TEXT_HEADER, Status, StatusResponse,
+    TRANSCRIPT_TEXT_HEADER, VOICE_PATH,
+};
 use echo_voice::VoiceProvider;
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
@@ -68,6 +71,12 @@ async fn voice(
     let Ok(permit) = state.slots.try_acquire_owned() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let reply_text = headers
+        .get(REPLY_TEXT_HEADER)
+        .is_some_and(|value| value == "1");
+    let transcript_text = headers
+        .get(TRANSCRIPT_TEXT_HEADER)
+        .is_some_and(|value| value == "1");
     upgrade
         .max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)
@@ -75,7 +84,7 @@ async fn voice(
         .max_write_buffer_size(2 * MAX_FRAME_BYTES)
         .on_upgrade(move |socket| async move {
             let _permit = permit;
-            let mut endpoint = WsEndpoint(socket);
+            let mut endpoint = WsEndpoint::new(socket, reply_text, transcript_text);
             echo_voice::serve_turn(&mut endpoint, state.provider.as_ref()).await;
             endpoint.close().await;
         })
